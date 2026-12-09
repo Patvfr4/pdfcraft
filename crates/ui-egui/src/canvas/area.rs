@@ -262,6 +262,16 @@ pub(super) fn run_button(
             let id = app.views[index].id;
             app.run_button_script_target(ctx, id, name, Some(identity), &js);
         }
+        B::Embedded { name: key, page } => {
+            let id = app.views[index].id;
+            let destination = pdfcraft_render::RemoteDestination::Page { page, view: pdfcraft_render::DestView::Fit };
+            app.open_embedded_link(ctx, id, pdfcraft_render::AttachmentSource::Document { key }, destination);
+        }
+        B::Chain(actions) => {
+            for a in actions {
+                run_button(app, ctx, index, name, identity, a);
+            }
+        }
     }
 }
 

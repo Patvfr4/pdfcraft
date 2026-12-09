@@ -15,7 +15,38 @@ fn button_action(doc: &Document, d: &Dict, widgets: &[ObjRef], scripts: &mut Dec
         dict.get(b"A").cloned().or_else(|| dict.get(b"AA").map(|a| doc.resolve(a)).and_then(|a| a.as_dict().and_then(|aa| aa.get(b"U").cloned())))
     };
     let action = pick(d).or_else(|| widgets.iter().find_map(|w| doc.get(*w).as_dict().and_then(pick)))?;
-    let a = doc.resolve(&action);
+    // The action and its `/Next` chain, in order (§12.6.2): `/Next` is one action or an array of
+    // them, each with its own `/Next`. Each action is read once, so a cycle ends.
+    let mut actions = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut stack = vec![action];
+    while let Some(o) = stack.pop() {
+        if actions.len() >= MAX_CHAIN || o.as_ref().is_some_and(|r| !seen.insert(r.num)) {
+            continue;
+        }
+        let Some(next) = doc.resolve(&o).as_dict().map(|a| a.get(b"Next").cloned()) else { continue };
+        if let Some(a) = one_action(doc, &o, scripts) {
+            actions.push(a);
+        }
+        match next.as_ref().map(|n| doc.resolve(n)).as_deref() {
+            Some(Object::Array(items)) => stack.extend(items.iter().take(MAX_CHAIN).rev().cloned()),
+            Some(Object::Dict(_)) => stack.extend(next),
+            _ => {}
+        }
+    }
+    match actions.len() {
+        0 => None,
+        1 => actions.pop(),
+        _ => Some(af::ButtonAction::Chain(actions)),
+    }
+}
+
+/// At most this many actions of a button's `/Next` chain are read.
+const MAX_CHAIN: usize = 64;
+
+/// One action of a push button's chain, without its `/Next`; `None` for one PdfCraft can't run.
+fn one_action(doc: &Document, action: &Object, scripts: &mut DecodeBudget) -> Option<af::ButtonAction> {
+    let a = doc.resolve(action);
     let a = a.as_dict()?;
     let s = |k: &[u8]| a.get(k).and_then(|v| text_of(&doc.resolve(v)));
     Some(match a.name(b"S")? {
@@ -33,9 +64,24 @@ fn button_action(doc: &Document, d: &Dict, widgets: &[ObjRef], scripts: &mut Dec
                 .unwrap_or_default(),
         ),
         b"GoTo" => {
-            let dest = doc.resolve(a.get(b"D")?);
+            let dest = destination(doc, a.get(b"D")?)?;
             let target = dest.as_array()?.first()?.as_ref()?;
             af::ButtonAction::GoTo(page_refs(doc).iter().position(|p| *p == target)?)
+        }
+        b"GoToE" => {
+            // Only a target that is a child of this document, named in its embedded files
+            // (`/R /C /N`), and not one reached through a file attachment annotation (`/P /A`).
+            let t = doc.resolve(a.get(b"T")?);
+            let t = t.as_dict()?;
+            if t.name(b"R")? != b"C" || t.get(b"T").is_some() {
+                return None;
+            }
+            let name = text_of(&doc.resolve(t.get(b"N")?))?;
+            let page = match a.get(b"D").map(|d| doc.resolve(d)).as_deref() {
+                Some(Object::Array(d)) => d.first().and_then(|p| doc.resolve(p).as_int()).and_then(|p| usize::try_from(p).ok()).unwrap_or(0),
+                _ => 0,
+            };
+            af::ButtonAction::Embedded { name, page }
         }
         b"Hide" => {
             let fields = a.get(b"T").map(|t| action_fields(doc, t)).unwrap_or_default();
@@ -65,9 +111,68 @@ fn button_action(doc: &Document, d: &Dict, widgets: &[ObjRef], scripts: &mut Dec
             let preserve_rb = !a.get(b"PreserveRB").is_some_and(|p| matches!(&*doc.resolve(p), Object::Bool(false)));
             af::ButtonAction::SetLayers { changes, preserve_rb }
         }
-        b"JavaScript" => af::button_script(&script(doc, &action, scripts)?),
+        b"JavaScript" => af::button_script(&script(doc, action, scripts)?),
         _ => return None,
     })
+}
+
+/// Most name tree nodes read to look up one named destination.
+const MAX_DEST_NODES: usize = 10_000;
+
+/// The explicit destination array a `GoTo` action's `/D` stands for: the array itself, or the
+/// one a name (the PDF 1.1 catalog `/Dests` dictionary) or a string (the `/Names /Dests` name
+/// tree) names, whose value may be a dictionary holding it under `/D` (§12.3.2.4).
+fn destination(doc: &Document, d: &Object) -> Option<Object> {
+    let unwrap = |v: &Object| -> Option<Object> {
+        let v = doc.resolve(v);
+        match &*v {
+            Object::Array(_) => Some((*v).clone()),
+            Object::Dict(d) => d.get(b"D").map(|x| (*doc.resolve(x)).clone()).filter(|x| x.as_array().is_some()),
+            _ => None,
+        }
+    };
+    let catalog = doc.get(doc.root()?);
+    let catalog = catalog.as_dict()?;
+    match &*doc.resolve(d) {
+        Object::Array(_) => unwrap(d),
+        Object::Name(n) => {
+            let dests = doc.resolve(catalog.get(b"Dests")?);
+            unwrap(dests.as_dict()?.get(n)?)
+        }
+        Object::String(s) => {
+            let key = s.bytes.as_slice();
+            let names = doc.resolve(catalog.get(b"Names")?);
+            let mut stack = vec![names.as_dict()?.get(b"Dests")?.clone()];
+            let mut seen = std::collections::HashSet::new();
+            let mut read = 0;
+            while let Some(node) = stack.pop() {
+                read += 1;
+                if read > MAX_DEST_NODES || node.as_ref().is_some_and(|r| !seen.insert(r.num)) {
+                    continue;
+                }
+                let node = doc.resolve(&node);
+                let Some(n) = node.as_dict() else { continue };
+                if let Some(pairs) = n.get(b"Names").map(|p| doc.resolve(p))
+                    && let Some(pairs) = pairs.as_array()
+                {
+                    for pair in pairs.chunks(2) {
+                        if let [k, v] = pair
+                            && matches!(&*doc.resolve(k), Object::String(k) if k.bytes == key)
+                        {
+                            return unwrap(v);
+                        }
+                    }
+                }
+                if let Some(kids) = n.get(b"Kids").map(|k| doc.resolve(k))
+                    && let Some(kids) = kids.as_array()
+                {
+                    stack.extend(kids.iter().filter(|k| k.as_ref().is_some()).take(MAX_DEST_NODES).cloned());
+                }
+            }
+            None
+        }
+        _ => None,
+    }
 }
 
 /// The field names targeted by a `ResetForm` (`/Fields`) or `Hide` (`/T`) action entry: a field

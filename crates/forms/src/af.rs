@@ -285,6 +285,14 @@ pub enum ButtonAction {
     ImportIcon,
     /// A script PdfCraft can't run yet.
     Script(String),
+    /// Open the document attached under `name` (`/Names /EmbeddedFiles`) at its page `page`
+    /// (0-based): a `GoToE` action whose target is a child of this document (§12.6.4.4).
+    Embedded {
+        name: String,
+        page: usize,
+    },
+    /// Several actions run in order: an action and its `/Next` chain (§12.6.2).
+    Chain(Vec<ButtonAction>),
 }
 
 /// What a set-layer-visibility action does to a layer.

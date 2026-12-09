@@ -8489,3 +8489,39 @@ fn a_transparent_borderless_multiline_field_pastes_onto_another_page_as_it_was()
     assert_ne!(sa, ca);
     assert_eq!(doc.get(sa), doc.get(ca), "the source's appearance, not a redrawn one");
 }
+
+/// A push button runs its action's `/Next` chain too, in order, and goes to a named destination
+/// (a catalog `/Dests` name or a `/Names /Dests` string) or into an attached document (`GoToE`),
+/// as interactive booklets' buttons do: hide the hover picture, then open the content.
+#[test]
+fn a_button_reads_its_action_chain_named_destinations_and_embedded_targets() {
+    let button =
+        |n: u32, t: &str, a: &str| format!("<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T ({t}) /Rect [0 {n}0 50 {n}9] /P 3 0 R /A {a} >>");
+    let objs: Vec<String> = vec![
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R 7 0 R 8 0 R] >> /Dests << /old [4 0 R /Fit] >> /Names << /Dests 9 0 R >> >>".into(),
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 300 400] >>".into(),
+        "<< /Type /Page /Parent 2 0 R /Annots [5 0 R 6 0 R 7 0 R 8 0 R] >>".into(),
+        "<< /Type /Page /Parent 2 0 R >>".into(),
+        button(1, "chain", "<< /S /Hide /T (pic) /Next << /S /GoTo /D (deep) /Next [<< /S /Named /N /Print >>] >> >>"),
+        button(2, "old", "<< /S /GoTo /D /old >>"),
+        button(3, "attached", "<< /S /GoToE /T << /R /C /N (guide.pdf) >> /D [1 /Fit] >>"),
+        button(4, "cycle", "10 0 R"),
+        "<< /Kids [11 0 R] >>".into(),
+        "<< /S /Named /N /NextPage /Next 10 0 R >>".into(),
+        "<< /Limits [(a) (z)] /Names [(deep) << /D [4 0 R /XYZ 0 0 0] >>] >>".into(),
+    ];
+    let doc = document(&objs);
+    let action = |name: &str| fields(&doc).into_iter().find(|f| f.name == name).and_then(|f| f.button);
+    assert_eq!(
+        action("chain"),
+        Some(af::ButtonAction::Chain(vec![
+            af::ButtonAction::ShowHide { fields: vec!["pic".into()], hide: true },
+            af::ButtonAction::GoTo(1),
+            af::ButtonAction::Named("Print".into()),
+        ]))
+    );
+    assert_eq!(action("old"), Some(af::ButtonAction::GoTo(1)));
+    assert_eq!(action("attached"), Some(af::ButtonAction::Embedded { name: "guide.pdf".into(), page: 1 }));
+    // An action listed again in its own chain runs once.
+    assert_eq!(action("cycle"), Some(af::ButtonAction::Named("NextPage".into())));
+}
