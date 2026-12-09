@@ -221,6 +221,21 @@ const WINDOW: &[&str] = &["view.next_tab", "view.previous_tab"];
 const HELP: &[&str] =
     &["help.shortcuts", SEP, "help.app_page", "help.github", "help.website", "help.discord", SEP, "help.check_updates", SEP, "help.about"];
 
+/// `ids` without a separator that would lead, trail or follow another once club-hidden items are gone.
+fn dedup_separators<'a>(ids: &[&'a str]) -> Vec<&'a str> {
+    let mut out: Vec<&str> = Vec::new();
+    for id in ids {
+        if *id == SEP && out.last().is_none_or(|l| *l == SEP) {
+            continue;
+        }
+        out.push(id);
+    }
+    while out.last() == Some(&SEP) {
+        out.pop();
+    }
+    out
+}
+
 /// Where the menu bar lists command `id`: the English titles of its menu and submenu, top menu first,
 /// as [`MenuBar`] builds them. The shortcuts window groups its rows by them. `None` for a command
 /// the bar lists by something other than its id (tools, documents, side panels) or not at all.
@@ -383,7 +398,8 @@ impl PdfCraftApp {
         )];
         sign.extend(list(SIGN, &mut used));
         let window = list(WINDOW, &mut used);
-        let mut help = list(HELP, &mut used);
+        let help_ids: Vec<&str> = HELP.iter().copied().filter(|id| !pdfcraft_engine::links::hidden(id)).collect();
+        let mut help = list(&dedup_separators(&help_ids), &mut used);
         let mut view = vec![
             Node::submenu(tl!("Zoom"), list(ZOOM, &mut used)),
             Node::submenu(tl!("Rotate view"), list(&[ROTATE_CW, ROTATE_CCW], &mut used)),
@@ -623,7 +639,7 @@ mod tests {
         let count = keys.len();
         keys.dedup();
         assert_eq!(keys.len(), count, "no command is listed twice");
-        for spec in commands::COMMANDS.iter().filter(|s| s.menu.is_some()) {
+        for spec in commands::COMMANDS.iter().filter(|s| s.menu.is_some() && !pdfcraft_engine::links::hidden(s.id)) {
             if spec.id == "file.open_recent" {
                 continue; // A submenu of the recent files.
             }

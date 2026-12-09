@@ -764,6 +764,7 @@ fn app_creator<'a>(
         }
         // A nightly lets no agents into the window, nor does a run without a settings folder.
         if !is_nightly()
+            && !pdfcraft_engine::links::CLUB
             && let Some(dir) = settings_dir()
         {
             app.with_agents(agents_link(&cc.egui_ctx, dir, control.is_some().then_some(launched_control)));

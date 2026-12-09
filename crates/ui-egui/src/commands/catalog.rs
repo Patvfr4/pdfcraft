@@ -86,7 +86,7 @@ pub(crate) fn catalog(mac: bool) -> Result<AppCatalog, CommandDefError> {
         };
         defs.push(chords.into_iter().fold(def, |def, chord| def.with_default(Binding::new(chord))));
     };
-    for spec in engine::COMMANDS.iter().filter(|s| !FRAMEWORK_EDIT.contains(&s.id)) {
+    for spec in engine::COMMANDS.iter().filter(|s| !FRAMEWORK_EDIT.contains(&s.id) && !pdfcraft_engine::links::hidden(s.id)) {
         let mut def = CommandDef::new(CommandRef::new(spec.id), spec.label, Scope::app());
         if !spec.icon.is_empty() {
             def = def.with_icon(spec.icon);

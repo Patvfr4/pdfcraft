@@ -12,6 +12,18 @@ pub const WEBSITE: &str = "https://getartcraft.com";
 pub const APP_PAGE: &str = "https://getartcraft.com/apps/pdfcraft";
 pub const GITHUB: &str = "https://github.com/storytold/pdfcraft";
 
+/// A club build (`PDFCRAFT_CLUB` set at build time), deployed to an organisation's computers by its
+/// own tools: no community links, no update checks, no agents link. docs/development.md.
+pub const CLUB: bool = option_env!("PDFCRAFT_CLUB").is_some();
+
+/// The registry commands a club build leaves out: the web links and the update check.
+pub const CLUB_HIDDEN: &[&str] = &["help.discord", "help.app_page", "help.github", "help.website", "help.check_updates"];
+
+/// Whether a club build leaves command `id` out.
+pub fn hidden(id: &str) -> bool {
+    CLUB && CLUB_HIDDEN.contains(&id)
+}
+
 /// A link and the registry command that opens it.
 #[derive(Clone, Copy, Debug)]
 pub struct Link {
@@ -22,8 +34,11 @@ pub struct Link {
     pub icon: &'static str,
 }
 
-/// In the order they are shown. Discord comes first: it is where people get help fastest.
-pub const LINKS: &[Link] = &[
+/// In the order they are shown. Discord comes first: it is where people get help fastest. A club
+/// build shows none.
+pub const LINKS: &[Link] = if CLUB { &[] } else { ALL_LINKS };
+
+const ALL_LINKS: &[Link] = &[
     Link { command: "help.discord", label: "Join the ArtCraft Discord", url: DISCORD, icon: "messages-square" },
     Link { command: "help.app_page", label: "PdfCraft web page", url: APP_PAGE, icon: "globe" },
     Link { command: "help.github", label: "PdfCraft on GitHub", url: GITHUB, icon: "code-xml" },
