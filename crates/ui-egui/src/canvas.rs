@@ -668,6 +668,7 @@ impl DocView {
     /// it holds page indexes from before the change.
     pub fn document_changed(&mut self, ctx: &egui::Context, info: &DocInfo) {
         self.invalidate_content();
+        let before = self.page_count;
         self.page_count = info.pages.len();
         self.page_sizes = info.pages.iter().map(|p| (p.width, p.height)).collect();
         let last = self.page_count.saturating_sub(1);
@@ -687,7 +688,11 @@ impl DocView {
         // A Snapshot area names a page by its index and a rectangle on it: after pages were
         // deleted or moved it would outline, print and save a different page.
         self.session.area_pick = None;
-        self.view.go_to = None;
+        // A go-to names a page by its index: it holds only while the pages are the ones it was asked for (a button
+        // that goes to a page and hides a field in one click changes the form, not the pages).
+        if self.page_count != before {
+            self.view.go_to = None;
+        }
         self.session.flash = None;
         // Thumbnail drags hold page indexes from before the change.
         self.cancel_page_drags(ctx);

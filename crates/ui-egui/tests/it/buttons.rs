@@ -207,3 +207,53 @@ fn a_click_goes_to_the_button_drawn_on_top() {
     h.run_steps(4);
     assert_eq!(h.state().views[0].current(), 1, "the button drawn on top went to the next page");
 }
+
+/// Three pages; on page 1 a push button that goes to page 3 and, in the same click, hides a field
+/// (its `/Next`), as an interactive booklet's buttons hide their hover picture.
+fn go_and_hide_fixture() -> Vec<u8> {
+    let objs = [
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R 7 0 R] /DA (/Helv 0 Tf 0 g) >> >>",
+        "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 /MediaBox [0 0 300 400] >>",
+        "<< /Type /Page /Parent 2 0 R /Annots [6 0 R 7 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R >>",
+        "<< /Type /Page /Parent 2 0 R >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (glow) /F 4 /Rect [20 200 140 240] /P 3 0 R >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (go) /F 4 /Rect [20 300 140 340] /P 3 0 R /A << /S /GoTo /D [5 0 R /Fit] /Next << /S /Hide /T (glow) >> >> >>",
+    ];
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offs = Vec::new();
+    for (i, o) in objs.iter().enumerate() {
+        offs.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+    }
+    let x = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+    for o in offs {
+        out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n", objs.len() + 1).as_bytes());
+    out
+}
+
+/// A button that goes to a page and changes the form in one click shows that page: the form change
+/// doesn't drop the go-to, which would leave the view on the old page while it counts the new one as
+/// current, and fight the next scroll.
+#[test]
+fn a_button_that_goes_to_a_page_and_hides_a_field_shows_that_page() {
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        {
+            let mut app = crate::control::new_app();
+            app.set_option(&egui::Context::default(), "language", "en").unwrap();
+            app.open_bytes(&egui::Context::default(), "go.pdf", None, go_and_hide_fixture()).unwrap();
+            app.set_option(&egui::Context::default(), "zoom", "150").unwrap();
+            app
+        }
+    });
+    h.run_steps(6);
+    click_field(&mut h, "go");
+    h.run_steps(6);
+    let view = &h.state().views[0];
+    assert_eq!(view.current(), 2);
+    assert!(view.page_screen_rect(2).is_some(), "page 3 is on screen");
+}
