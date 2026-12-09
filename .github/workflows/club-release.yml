@@ -113,6 +113,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          gh release create "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "PdfCraft club $TAG" \
-            --notes "Édition club de PdfCraft (sans liens communautaires, sans vérification de mises à jour, sans lien agents), interface traduite. Déployée par Gidari."
+          # A release created on the web (which made the tag) gets the files; otherwise one is created.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "PdfCraft club $TAG" \
+              --notes "Édition club de PdfCraft (sans liens communautaires, sans vérification de mises à jour, sans lien agents), interface traduite. Déployée par Gidari."
+          fi
