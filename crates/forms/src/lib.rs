@@ -155,6 +155,9 @@ pub struct Widget {
     /// Drawn round: a radio button, or a check box laid out for a round XFA check button
     /// (`/PCXfaRound true`).
     pub round: bool,
+    /// Its position in its page's `/Annots` (0 when not listed there). Later annotations are drawn
+    /// on top (ISO 32000-2 §12.5.1), so where widgets overlap the later one takes the press.
+    pub stack: usize,
 }
 
 /// A terminal form field.

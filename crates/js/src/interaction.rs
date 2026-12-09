@@ -112,6 +112,43 @@ pub(crate) fn popup_menu(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> Js
     for a in args {
         items.push(read_menu(a, ctx, 0, &mut remaining)?);
     }
+    show_menu(items)
+}
+/// One item of the older positional menu, `app.popUpMenu`: a string is an item answering its own
+/// text, an array is a submenu titled by its first element over the rest, and `"-"` is a
+/// separator. Shares the budgets of [`read_menu`].
+fn read_plain_menu(value: &JsValue, ctx: &mut Context, depth: usize, remaining: &mut usize) -> JsResult<MenuItem> {
+    if depth > 16 || *remaining == 0 {
+        return Err(error("popup menu exceeds its size or depth limit"));
+    }
+    *remaining -= 1;
+    if let Some(o) = value.as_object().filter(|o| o.is_array()) {
+        let array = JsArray::from_object(o.clone())?;
+        let len = array.length(ctx)?;
+        if len > *remaining as u64 + 1 {
+            return Err(error("popup menu has too many entries"));
+        }
+        let name = menu_text(&array.get(0, ctx)?, ctx)?;
+        let mut children = Vec::new();
+        for i in 1..len {
+            children.push(read_plain_menu(&array.get(i, ctx)?, ctx, depth + 1, remaining)?);
+        }
+        return Ok(MenuItem { value: name.clone(), name, enabled: true, marked: false, children });
+    }
+    let name = menu_text(value, ctx)?;
+    Ok(MenuItem { value: name.clone(), name, enabled: true, marked: false, children: Vec::new() })
+}
+/// `app.popUpMenu`: the positional form of [`popup_menu`], answering the picked item's text.
+pub(crate) fn popup_menu_plain(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
+    let mut remaining = 1024;
+    let mut items = Vec::new();
+    for a in args {
+        items.push(read_plain_menu(a, ctx, 0, &mut remaining)?);
+    }
+    show_menu(items)
+}
+/// Show `items` and answer the picked value, or null on cancel.
+fn show_menu(items: Vec<MenuItem>) -> JsResult<JsValue> {
     // A menu with no items has nothing to pick: it answers null at once, without showing an empty
     // menu or using up a later menu's answer, but still counts toward the prompt limit (#2081).
     if items.is_empty() {

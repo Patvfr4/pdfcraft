@@ -159,3 +159,51 @@ fn hide_actions_hide_and_show_fields() {
     click_field(&mut h, "show");
     assert!(!name_hidden(&h), "the Hide action with /H false showed it again");
 }
+
+/// Two pages; on page 1, a push button picture with no action ("picture", first in the form and
+/// on the page) and, drawn over it, a transparent push button that goes to the next page
+/// ("over", later in the page's `/Annots`), as interactive booklets lay out their buttons.
+fn overlap_fixture() -> Vec<u8> {
+    let objs = [
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R] /DA (/Helv 0 Tf 0 g) >> >>",
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 300 400] >>",
+        "<< /Type /Page /Parent 2 0 R /Annots [5 0 R 6 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (picture) /F 4 /Rect [20 300 140 340] /P 3 0 R >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (over) /F 4 /Rect [20 299 140 341] /P 3 0 R /A << /S /Named /N /NextPage >> >>",
+    ];
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offs = Vec::new();
+    for (i, o) in objs.iter().enumerate() {
+        offs.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+    }
+    let x = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+    for o in offs {
+        out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n", objs.len() + 1).as_bytes());
+    out
+}
+
+/// Where push buttons overlap, the click goes to the one drawn on top (later in the page's
+/// `/Annots`), not to the one earlier in the form, which here has no action.
+#[test]
+fn a_click_goes_to_the_button_drawn_on_top() {
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        {
+            let mut app = crate::control::new_app();
+            app.set_option(&egui::Context::default(), "language", "en").unwrap();
+            app.open_bytes(&egui::Context::default(), "overlap.pdf", None, overlap_fixture()).unwrap();
+            app.set_option(&egui::Context::default(), "zoom", "150").unwrap();
+            app
+        }
+    });
+    h.run_steps(6);
+    assert_eq!(h.state().views[0].current(), 0);
+    click_field(&mut h, "picture");
+    h.run_steps(4);
+    assert_eq!(h.state().views[0].current(), 1, "the button drawn on top went to the next page");
+}

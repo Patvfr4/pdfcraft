@@ -531,6 +531,9 @@ pub(crate) fn enumerate(doc: &Document) -> (Vec<Field>, usize) {
     adopt_page_fields(doc, &pages, &base, &page_of, &mut seen, &mut out);
     let adopted = out.len() - listed;
     rank_tabs(doc, &pages, &annot_index, &mut out);
+    for w in out.iter_mut().flat_map(|f| f.widgets.iter_mut()) {
+        w.stack = annot_index.get(&w.obj).copied().unwrap_or(0);
+    }
     (out, adopted)
 }
 
@@ -775,6 +778,7 @@ fn walk(
                 mouse_down: wd.get(b"AA").map(|a| doc.resolve(a)).as_deref().and_then(Object::as_dict).is_some_and(|aa| aa.contains(b"D")),
                 list: (kind == FieldKind::List).then(|| appearance::list_rows_of(doc, inh.da.as_deref().unwrap_or("/Helv 0 Tf 0 g"), Some(d), wd)),
                 round: kind == FieldKind::Radio || (kind == FieldKind::CheckBox && appearance::is_round(doc, wd)),
+                stack: 0,
             })
         })
         .collect();

@@ -405,8 +405,9 @@ pub(crate) fn field_parts(
             (true, FormFieldKind::Text) => CursorIcon::Text,
             _ => CursorIcon::PointingHand,
         };
-        // Where widgets overlap, the field earlier in the form takes the press, whatever the tab order.
-        let stacking = u32::try_from(form.len().saturating_sub(fi)).unwrap_or(u32::MAX);
+        // Where widgets overlap, the one drawn on top takes the press, whatever the tab order: the later one in the
+        // page's `/Annots` (ISO 32000-2 §12.5.1), as a transparent button laid over a button picture is.
+        let stacking = u32::try_from(w.stack).unwrap_or(u32::MAX);
         let mut part =
             PagePart::new(Owner::Field { field: fi, widget: wi }, page, HitShape::Polygon(corners), PageLayer::Field).cursor(icon).stacked(stacking);
         let badge_tip = (f.kind == FormFieldKind::Signature)

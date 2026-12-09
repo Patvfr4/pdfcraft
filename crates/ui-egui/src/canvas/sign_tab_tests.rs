@@ -73,6 +73,7 @@ fn field(name: &str, page: usize, rect: [f64; 4]) -> FormField {
             caption: None,
             list: None,
             round: false,
+            stack: 0,
         }],
         actions: Default::default(),
         button: None,
@@ -222,7 +223,7 @@ fn field_on_screen(h: &egui_kittest::Harness<'static, PdfCraftApp>, name: &str) 
 const SIGN_UNDER_TEXT: &[u8] = b"%PDF-1.7
 1 0 obj << /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 5 0 R] >> >> endobj
 2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
-3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Annots [4 0 R 5 0 R] >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Annots [5 0 R 4 0 R] >> endobj
 4 0 obj << /Type /Annot /Subtype /Widget /FT /Tx /T (Name) /Rect [10 120 130 190] /P 3 0 R /F 4 >> endobj
 5 0 obj << /Type /Annot /Subtype /Widget /FT /Sig /T (Approver) /Rect [20 110 140 180] /P 3 0 R /F 4 >> endobj
 trailer << /Root 1 0 R >>
@@ -282,11 +283,11 @@ fn empty_signature_fields_show_a_sign_tab_that_signs_them() {
     assert_eq!(h.state().sign_draft.as_ref().and_then(|d| d.field.clone()).as_deref(), Some("Approver"));
 }
 
-/// A sign tab is over every field, so a click on it signs its field even where a field
-/// earlier in the form's order overlaps it, which would otherwise take the click. Beside the
-/// tab, the overlapping field still takes clicks as before.
+/// A sign tab is over every field, so a click on it signs its field even where a field drawn
+/// over it (later in the page's `/Annots`) would otherwise take the click. Beside the tab, the
+/// overlapping field still takes clicks as before.
 #[test]
-fn a_sign_tab_signs_its_field_where_an_earlier_field_overlaps_it() {
+fn a_sign_tab_signs_its_field_where_a_field_drawn_over_it_overlaps_it() {
     let ctx = &egui::Context::default();
     let mut h = shell(ctx, SIGN_UNDER_TEXT);
     let (name, approver) = (field_on_screen(&h, "Name"), field_on_screen(&h, "Approver"));
@@ -310,5 +311,5 @@ fn a_sign_tab_signs_its_field_where_an_earlier_field_overlaps_it() {
     assert!(!h.state().modal_open(), "the sign dialog is closed");
     h.state_mut().sign_draft = None;
     click_at(&mut h, beside);
-    assert_eq!(h.state().views[0].session.forms.focus.as_ref().map(|f| f.name.as_str()), Some("Name"), "the earlier field takes the click");
+    assert_eq!(h.state().views[0].session.forms.focus.as_ref().map(|f| f.name.as_str()), Some("Name"), "the field drawn on top takes the click");
 }

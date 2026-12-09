@@ -3062,6 +3062,30 @@ fn an_empty_popup_menu_answers_null_without_asking() {
     assert!(o.error.as_deref().is_some_and(|e| e.contains("too many interactive prompts")), "{:?}", o.error);
 }
 
+/// The positional `app.popUpMenu` answers the picked item's text, also from a submenu (an array
+/// titled by its first element), and refuses a pick that isn't one of its items.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn the_positional_popup_menu_answers_the_picked_text() {
+    let job = |script: &str| crate::session::Job {
+        script: script.into(),
+        event: Event { kind: "Field".into(), ..Event::doc("Mouse Up") },
+        doc: doc(),
+        fields: Arc::new(Vec::new()),
+        doc_scripts: Vec::new(),
+        calculations: Vec::new(),
+        timer: None,
+    };
+    let menu = "app.popUpMenu('Principes de jeu', '-', ['Espaces', 'Espaces de jeu', 'Espace de jeu effectif'])";
+    let mut s = crate::session::ScriptSession::default();
+    let o = s
+        .run(job(&format!("var a = {menu}; var b = {menu}; a + ':' + b")), &[Some("Principes de jeu".into()), Some("Espace de jeu effectif".into())]);
+    assert_eq!(o.error, None);
+    assert_eq!(o.result.as_deref(), Some("Principes de jeu:Espace de jeu effectif"));
+    let o = s.run(job(menu), &[Some("Espaces".into())]);
+    assert!(o.error.as_deref().is_some_and(|e| e.contains("invalid popup menu selection")), "a submenu title is not an item: {:?}", o.error);
+}
+
 /// `getOCGs` lists the document's layers; setting `state` turns one, which the run reports, and
 /// a document without layers gives `null` (#169, from #4751).
 #[test]
