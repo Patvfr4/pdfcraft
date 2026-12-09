@@ -1,0 +1,118 @@
+name: Club release
+
+# Builds the club edition of PdfCraft (PDFCRAFT_CLUB=1: no community links, no update checks, no
+# agents link) for Windows and Linux, with the interface translations, and publishes both on a
+# GitHub release of this fork. Deployed to the club's computers by Gidari.
+#
+# Start it from Actions > Club release > Run workflow, or by pushing a tag `club-v*`.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. club-v0.23.1-1"
+        required: true
+  push:
+    tags: ["club-v*"]
+
+permissions:
+  contents: write
+
+env:
+  # Same craft-fonts commit as ci.yml and release.yml.
+  CRAFT_FONTS_REF: b076417b5880bd4154bd22f00695b1d28c6bea83
+  PDFCRAFT_CLUB: "1"
+  PDFCRAFT_BUILD_LABEL: club
+  CRAFT_I18N_REQUIRED: "1"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            asset: PdfCraft-club-windows-x64.zip
+          - os: ubuntu-24.04
+            asset: PdfCraft-club-linux-x64.tar.gz
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: pdfcraft
+
+      - name: Read the translations commit
+        id: i18n
+        shell: bash
+        run: echo "rev=$(tr -d '[:space:]' < pdfcraft/craft-i18n.rev)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          repository: storytold/craft-i18n
+          ref: ${{ steps.i18n.outputs.rev }}
+          path: craft-i18n
+
+      - uses: actions/checkout@v4
+        with:
+          repository: storytold/craft-fonts
+          ref: ${{ env.CRAFT_FONTS_REF }}
+          path: craft-fonts
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build
+        shell: bash
+        working-directory: pdfcraft
+        run: |
+          export CRAFT_I18N_DIR="$GITHUB_WORKSPACE/craft-i18n"
+          export CRAFT_FONTS_DIR="$GITHUB_WORKSPACE/craft-fonts"
+          export PDFCRAFT_BUILD_SHA="$(git rev-parse HEAD)"
+          export PDFCRAFT_BUILD_DATE="$(date -u +%Y-%m-%d)"
+          cargo build --release --locked -p pdfcraft
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out/PdfCraft | Out-Null
+          Copy-Item pdfcraft/target/release/pdfcraft.exe out/PdfCraft/PdfCraft.exe
+          Copy-Item pdfcraft/LICENSE-MIT, pdfcraft/LICENSE-APACHE, pdfcraft/ATTRIBUTION.md out/PdfCraft/
+          Compress-Archive -Path out/PdfCraft -DestinationPath "${{ matrix.asset }}"
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p out/PdfCraft
+          cp pdfcraft/target/release/pdfcraft out/PdfCraft/
+          cp pdfcraft/packaging/linux/ai.storyteller.pdfcraft.desktop out/PdfCraft/
+          cp pdfcraft/LICENSE-MIT pdfcraft/LICENSE-APACHE pdfcraft/ATTRIBUTION.md out/PdfCraft/
+          tar -C out -czf "${{ matrix.asset }}" PdfCraft
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          gh release create "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "PdfCraft club $TAG" \
+            --notes "Édition club de PdfCraft (sans liens communautaires, sans vérification de mises à jour, sans lien agents), interface traduite. Déployée par Gidari."
