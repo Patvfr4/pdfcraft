@@ -455,6 +455,19 @@ pub(crate) fn print(_: &JsValue, _: &[JsValue], ctx: &mut Context) -> JsResult<J
     Ok(JsValue::undefined())
 }
 
+/// `this.getPrintParams()`: the print settings a script reads before `this.print(…)`. PdfCraft
+/// prints through its own dialog, so they describe its defaults: the system's default printer
+/// (an empty `printerName`) and every page.
+pub(crate) fn get_print_params(_: &JsValue, _: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
+    let object = ObjectInitializer::new(ctx)
+        .property(js_string!("printerName"), js_string!(""), Attribute::all())
+        .property(js_string!("firstPage"), 0, Attribute::all())
+        .property(js_string!("lastPage"), -1, Attribute::all())
+        .property(js_string!("interactive"), 1, Attribute::all())
+        .build();
+    Ok(object.into())
+}
+
 pub(crate) fn submit_form(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
     let a = arg(args, 0);
     let url = match a.as_object() {

@@ -3086,6 +3086,19 @@ fn the_positional_popup_menu_answers_the_picked_text() {
     assert!(o.error.as_deref().is_some_and(|e| e.contains("invalid popup menu selection")), "a submenu title is not an item: {:?}", o.error);
 }
 
+/// A print button's script reads the print settings before printing the current page: the
+/// settings are there, and the print still goes through PdfCraft's print dialog.
+#[test]
+fn a_script_reads_the_print_settings_then_prints() {
+    let r = go(
+        "var p = this.getPrintParams(); var name = p.printerName; this.print({bUI: false, nStart: this.pageNum, nEnd: this.pageNum, bSilent: false}); typeof name",
+        &Event::field("Mouse Up", "imprimer", ""),
+    );
+    assert_eq!(r.error, None);
+    assert_eq!(r.result.as_deref(), Some("string"));
+    assert!(r.requests.iter().any(|q| matches!(q, Request::Print)), "{:?}", r.requests);
+}
+
 /// `getOCGs` lists the document's layers; setting `state` turns one, which the run reports, and
 /// a document without layers gives `null` (#169, from #4751).
 #[test]
