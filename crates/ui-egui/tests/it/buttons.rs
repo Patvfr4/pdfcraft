@@ -164,13 +164,21 @@ fn hide_actions_hide_and_show_fields() {
 /// on the page) and, drawn over it, a transparent push button that goes to the next page
 /// ("over", later in the page's `/Annots`), as interactive booklets lay out their buttons.
 fn overlap_fixture() -> Vec<u8> {
+    overlap_fixture_with("/NextPage")
+}
+
+/// [`overlap_fixture`] with the button on top running the named action `named`.
+fn overlap_fixture_with(named: &str) -> Vec<u8> {
+    let over = format!(
+        "<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (over) /F 4 /Rect [20 299 140 341] /P 3 0 R /A << /S /Named /N {named} >> >>"
+    );
     let objs = [
         "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R] /DA (/Helv 0 Tf 0 g) >> >>",
         "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 300 400] >>",
         "<< /Type /Page /Parent 2 0 R /Annots [5 0 R 6 0 R] >>",
         "<< /Type /Page /Parent 2 0 R >>",
         "<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (picture) /F 4 /Rect [20 300 140 340] /P 3 0 R >>",
-        "<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (over) /F 4 /Rect [20 299 140 341] /P 3 0 R /A << /S /Named /N /NextPage >> >>",
+        over.as_str(),
     ];
     let mut out = b"%PDF-1.7\n".to_vec();
     let mut offs = Vec::new();
@@ -256,4 +264,58 @@ fn a_button_that_goes_to_a_page_and_hides_a_field_shows_that_page() {
     let view = &h.state().views[0];
     assert_eq!(view.current(), 2);
     assert!(view.page_screen_rect(2).is_some(), "page 3 is on screen");
+}
+
+/// In a document that forbids filling in its fields, a push button still runs its action: it fills
+/// in nothing, as interactive booklets' secured pages rely on.
+#[test]
+fn a_button_runs_where_filling_in_is_forbidden() {
+    let restricted = {
+        let mut s = pdfcraft_engine::Session::new();
+        let id = s.open("overlap.pdf", None, overlap_fixture().into(), None).unwrap();
+        s.apply(
+            id,
+            pdfcraft_engine::Edit::Protect(pdfcraft_engine::Protection {
+                permissions_password: Some("owner".into()),
+                changes: pdfcraft_engine::Changes::None,
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+        s.save_bytes(id).unwrap().as_ref().clone()
+    };
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        {
+            let mut app = crate::control::new_app();
+            app.set_option(&egui::Context::default(), "language", "en").unwrap();
+            app.open_bytes(&egui::Context::default(), "restricted.pdf", None, restricted.clone()).unwrap();
+            app.set_option(&egui::Context::default(), "zoom", "150").unwrap();
+            app
+        }
+    });
+    h.run_steps(6);
+    assert!(!h.state().session.get(h.state().views[0].id).unwrap().allows_form_filling());
+    click_field(&mut h, "picture");
+    h.run_steps(4);
+    assert_eq!(h.state().views[0].current(), 1, "the button went to the next page");
+}
+
+/// A button's Close action closes the document it is in, as an attached document's close cross does.
+#[test]
+fn a_close_button_closes_its_document() {
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        {
+            let mut app = crate::control::new_app();
+            app.set_option(&egui::Context::default(), "language", "en").unwrap();
+            app.open_bytes(&egui::Context::default(), "close.pdf", None, overlap_fixture_with("/Close")).unwrap();
+            app.set_option(&egui::Context::default(), "zoom", "150").unwrap();
+            app
+        }
+    });
+    h.run_steps(6);
+    click_field(&mut h, "picture");
+    h.run_steps(4);
+    assert!(h.state().views.is_empty(), "the document closed");
 }

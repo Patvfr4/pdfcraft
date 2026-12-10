@@ -205,6 +205,9 @@ pub(super) fn run_button(
             "PrevPage" => app.views[index].step_page(false),
             "FirstPage" => app.views[index].go_to_page(0),
             "LastPage" => app.views[index].go_to_page(pages.saturating_sub(1)),
+            // Closes the document the button is in (its tab), asking about unsaved changes first,
+            // as File ▸ Close does.
+            "Close" => app.request_close_tab(ctx, index),
             other => app.notify_fmt("{name}: the {other} action isn't supported yet", &[("name", name), ("other", other)]),
         },
         B::Uri(u) => app.request_document_url(&u, crate::LinkOrigin::Button),
