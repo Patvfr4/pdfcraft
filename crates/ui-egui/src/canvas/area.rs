@@ -208,6 +208,8 @@ pub(super) fn run_button(
             // Closes the document the button is in (its tab), asking about unsaved changes first,
             // as File ▸ Close does.
             "Close" => app.request_close_tab(ctx, index),
+            // The view before the last jump, as View ▸ Previous view.
+            "GoBack" => app.run_command(ctx, "view.previous_view"),
             other => app.notify_fmt("{name}: the {other} action isn't supported yet", &[("name", name), ("other", other)]),
         },
         B::Uri(u) => app.request_document_url(&u, crate::LinkOrigin::Button),
