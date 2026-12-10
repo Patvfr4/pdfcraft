@@ -332,11 +332,12 @@ fn toggle_edit(f: &FormField, wi: usize) -> Option<Edit> {
 /// Whether `w`, a widget of `f`, takes a press: fillable, a push button with an action (a click
 /// or mouse-down one), or an
 /// empty signature field (signed by clicking it, Use a certificate). A radio button of a group can
-/// be read-only on its own.
+/// be read-only on its own. A push button holds no value, so it takes the press even where the
+/// document forbids filling in its fields (`allowed` false): its action still runs, as in Acrobat.
 fn usable(f: &FormField, w: &FormWidget, allowed: bool) -> bool {
     // A button acting only on mouse down (`/AA /D`) takes the press too, which runs it (#4751).
     let pressable = f.kind == FormFieldKind::PushButton && !f.read_only() && (f.button.is_some() || w.mouse_down);
-    allowed && !w.read_only && (fillable(f) || pressable || f.kind == FormFieldKind::Signature)
+    !w.read_only && (pressable || allowed && (fillable(f) || f.kind == FormFieldKind::Signature))
 }
 
 /// A widget a pointer trigger is for: its field's name and object (so a field sharing another's
@@ -505,7 +506,8 @@ fn clicked(
     geo: PageGeometry<'_>,
 ) {
     let form = doc.form.as_slice();
-    if !allowed {
+    // A push button fills in nothing: it runs its action whatever the document allows.
+    if !allowed && f.kind != FormFieldKind::PushButton {
         session.forms.notice = Some(FormNotice::Security);
         return;
     }
