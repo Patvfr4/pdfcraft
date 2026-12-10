@@ -1,18 +1,22 @@
 name: Club release
 
 # Builds the club edition of PdfCraft (PDFCRAFT_CLUB=1: no community links, no update checks, no
-# agents link) for Windows and Linux, with the interface translations, and publishes both on a
-# GitHub release of this fork. Deployed to the club's computers by Gidari.
+# agents link) for Windows and Linux, with the interface translations, and publishes it on a
+# GitHub release of this fork, in the form Gidari installs: pdfcraft_<version>_amd64.deb and
+# PdfCraft-club_<version>_x64-setup.exe, each with its minisign signature (secret
+# MINISIGN_CLE_SECRETE, the club's Gidari key).
 #
-# Start it from Actions > Club release > Run workflow, or by pushing a tag `club-v*`.
+# Start it by creating a release (or pushing a tag) `v<upstream version>-club.<n>`, e.g.
+# v0.23.1-club.3: Gidari reads the version from the tag, so the .deb, the Windows installer and
+# the tag carry the same one.
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag, e.g. club-v0.23.1-1"
+        description: "Release tag, e.g. v0.23.1-club.3"
         required: true
   push:
-    tags: ["club-v*"]
+    tags: ["v*-club*"]
 
 permissions:
   contents: write
@@ -32,9 +36,7 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            asset: PdfCraft-club-windows-x64.zip
-          - os: ubuntu-24.04
-            asset: PdfCraft-club-linux-x64.tar.gz
+          - os: ubuntu-22.04
     runs-on: ${{ matrix.os }}
     timeout-minutes: 150
     steps:
@@ -42,10 +44,14 @@ jobs:
         with:
           path: pdfcraft
 
-      - name: Read the translations commit
+      - name: Read the translations commit and the version
         id: i18n
         shell: bash
-        run: echo "rev=$(tr -d '[:space:]' < pdfcraft/craft-i18n.rev)" >> "$GITHUB_OUTPUT"
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          echo "rev=$(tr -d '[:space:]' < pdfcraft/craft-i18n.rev)" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v4
         with:
@@ -77,28 +83,28 @@ jobs:
           export PDFCRAFT_BUILD_DATE="$(date -u +%Y-%m-%d)"
           cargo build --release --locked -p pdfcraft
 
-      - name: Package (Windows)
+      - name: Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force out/PdfCraft | Out-Null
-          Copy-Item pdfcraft/target/release/pdfcraft.exe out/PdfCraft/PdfCraft.exe
-          Copy-Item pdfcraft/LICENSE-MIT, pdfcraft/LICENSE-APACHE, pdfcraft/ATTRIBUTION.md out/PdfCraft/
-          Compress-Archive -Path out/PdfCraft -DestinationPath "${{ matrix.asset }}"
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) { choco install nsis -y --no-progress }
+          $env:PATH += ";${env:ProgramFiles(x86)}\NSIS"
+          New-Item -ItemType Directory -Force stage, out | Out-Null
+          Copy-Item pdfcraft/target/release/pdfcraft.exe stage/PdfCraft.exe
+          Copy-Item pdfcraft/assets/app-icon/pdfcraft.ico, pdfcraft/assets/app-icon/pdfcraft-document.ico stage/
+          Copy-Item pdfcraft/LICENSE-MIT, pdfcraft/LICENSE-APACHE, pdfcraft/ATTRIBUTION.md stage/
+          $v = "${{ steps.i18n.outputs.version }}"
+          makensis /V2 "/DVERSION=$v" "/DSRC=$PWD\stage" "/DOUT=$PWD\out\PdfCraft-club_${v}_x64-setup.exe" pdfcraft/packaging/club/pdfcraft-club.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Package (Linux)
+      - name: Linux package
         if: runner.os == 'Linux'
-        run: |
-          mkdir -p out/PdfCraft
-          cp pdfcraft/target/release/pdfcraft out/PdfCraft/
-          cp pdfcraft/packaging/linux/ai.storyteller.pdfcraft.desktop out/PdfCraft/
-          cp pdfcraft/LICENSE-MIT pdfcraft/LICENSE-APACHE pdfcraft/ATTRIBUTION.md out/PdfCraft/
-          tar -C out -czf "${{ matrix.asset }}" PdfCraft
+        run: pdfcraft/packaging/club/deb.sh "${{ steps.i18n.outputs.version }}" pdfcraft/target/release/pdfcraft out
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.asset }}
-          path: ${{ matrix.asset }}
+          name: club-${{ matrix.os }}
+          path: out/*
 
   release:
     needs: build
@@ -108,6 +114,23 @@ jobs:
         with:
           path: assets
           merge-multiple: true
+      - name: Sign with the club's minisign key
+        env:
+          MINISIGN_CLE_SECRETE: ${{ secrets.MINISIGN_CLE_SECRETE }}
+        run: |
+          if [ -z "$MINISIGN_CLE_SECRETE" ]; then
+            echo "::error::Secret MINISIGN_CLE_SECRETE missing: Gidari refuses unsigned files."; exit 1
+          fi
+          curl -sSLfo "$RUNNER_TEMP/minisign.tgz" https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-linux.tar.gz
+          echo "9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73  $RUNNER_TEMP/minisign.tgz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/minisign.tgz" -C "$RUNNER_TEMP"
+          sudo install -m 0755 "$RUNNER_TEMP/minisign-linux/x86_64/minisign" /usr/local/bin/minisign
+          printf '%s\n' "$MINISIGN_CLE_SECRETE" > "$RUNNER_TEMP/cle.key"
+          for f in assets/*.deb assets/*.exe; do
+            minisign -S -s "$RUNNER_TEMP/cle.key" -m "$f" -t "$(basename "$f")"
+          done
+          rm -f "$RUNNER_TEMP/cle.key"
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -119,5 +142,5 @@ jobs:
           else
             gh release create "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --title "PdfCraft club $TAG" \
-              --notes "Édition club de PdfCraft (sans liens communautaires, sans vérification de mises à jour, sans lien agents), interface traduite. Déployée par Gidari."
+              --notes "Édition club de PdfCraft (sans liens communautaires, sans vérification de mises à jour, sans lien agents), interface traduite. Paquets signés pour Gidari."
           fi
