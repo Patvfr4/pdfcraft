@@ -79,6 +79,8 @@ pub struct FormView {
     pub notice: Option<FormNotice>,
     /// A push button was clicked: (its field name, exact PDF identity, what it does).
     pub button: Option<(String, u64, pdfcraft_engine::form_scripts::ButtonAction)>,
+    /// A button's Close action ran: the tab closes once the frame no longer uses it.
+    pub close: bool,
     /// The field and widget that had focus when it was last looked at: when the focus moves, the
     /// one it left runs its XFA exit scripts and the one it reached its enter scripts
     /// (`PdfCraftApp::run_focus_scripts`).

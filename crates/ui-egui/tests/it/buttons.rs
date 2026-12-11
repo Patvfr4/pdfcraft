@@ -318,4 +318,9 @@ fn a_close_button_closes_its_document() {
     click_field(&mut h, "picture");
     h.run_steps(4);
     assert!(h.state().views.is_empty(), "the document closed");
+    // Closed once the frame is done with the tab: no internal error from the rest of the frame.
+    use craft::ui::runtime::{env::WindowKey, toast};
+    let cards: Vec<String> =
+        toast::cards(&h.ctx, &WindowKey::main()).iter().map(|c| c.toast.title.as_ref().unwrap_or(&c.toast.message).as_str().to_owned()).collect();
+    assert!(cards.iter().all(|c| !c.contains("internal error")), "{cards:?}");
 }

@@ -206,8 +206,9 @@ pub(super) fn run_button(
             "FirstPage" => app.views[index].go_to_page(0),
             "LastPage" => app.views[index].go_to_page(pages.saturating_sub(1)),
             // Closes the document the button is in (its tab), asking about unsaved changes first,
-            // as File ▸ Close does.
-            "Close" => app.request_close_tab(ctx, index),
+            // as File ▸ Close does: once the frame is done with the tab (`canvas`), which the rest
+            // of this frame and a chain's later actions still use.
+            "Close" => app.views[index].session.forms.close = true,
             // The view before the last jump, as View ▸ Previous view.
             "GoBack" => app.run_command(ctx, "view.previous_view"),
             other => app.notify_fmt("{name}: the {other} action isn't supported yet", &[("name", name), ("other", other)]),

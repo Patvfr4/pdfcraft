@@ -2433,6 +2433,10 @@ fn apply_frame_requests(app: &mut PdfCraftApp, ctx: &egui::Context, index: usize
     if let Some(open) = link_open {
         open_link(app, ctx, open);
     }
+    // Last: a button's Close action removes the tab this function works on.
+    if app.views.get_mut(index).is_some_and(|v| std::mem::take(&mut v.session.forms.close)) {
+        app.request_close_tab(ctx, index);
+    }
 }
 
 /// Open the document a followed link or bookmark leads to ([`follow_link`]).
